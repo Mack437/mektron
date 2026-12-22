@@ -1,0 +1,6 @@
+options:
+  tpb_url: ""
+  panel_password: ""
+schema:
+  tpb_url: str
+  panel_password: password
