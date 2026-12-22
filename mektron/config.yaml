@@ -1,5 +1,5 @@
 name: Mektron
-version: "1.0.0"
+version: "1.0.1"
 slug: mektron
 description: IMDb-driven movie, show, anime and audiobook requests with TPB search, VPN download, holds, Plex and Audiobookshelf sync
 url: https://github.com/Mack437/mektron
