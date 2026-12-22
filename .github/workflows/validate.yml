@@ -10,4 +10,4 @@ jobs:
       - run: pip install -r mektron/app/requirements.txt pytest yamllint
       - run: python -m compileall -q mektron/app
       - run: pytest -q tests
-      - run: yamllint -d "{extends: relaxed, rules: {line-length: off}}" mektron/config.yaml repository.yaml build.yaml
+      - run: yamllint -d "{extends: relaxed, rules: {line-length: off}}" mektron/config.yaml repository.yaml mektron/build.yaml
