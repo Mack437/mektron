@@ -1,0 +1,7 @@
+configuration:
+  tpb_url:
+    name: Pirate Bay URL
+    description: Mirror base URL, e.g. https://apibay.org. Comma-separate for fallbacks. Leave blank and the add-on runs but cannot search.
+  panel_password:
+    name: Panel password
+    description: Leave blank on install; the panel prompts you to set one on first launch.
