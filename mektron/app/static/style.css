@@ -93,4 +93,5 @@ padding:11px 13px;color:var(--txt);font-size:14px}
 .card-gate input:focus{outline:0;border-color:var(--blue)}
 .warnbar{margin:18px 26px 0;padding:11px 14px;border-radius:9px;font-size:12.5px;
 background:rgba(224,160,48,.12);border:1px solid rgba(224,160,48,.4);color:var(--warn)}
+.hidden{display:none!important}
 @media(max-width:760px){.shell{grid-template-columns:1fr}aside{display:none}.detail{grid-template-columns:1fr}}
