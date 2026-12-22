@@ -117,3 +117,127 @@ async def releases(imdb_id: str, kind: str = "movie", title: str = "", year: int
                                 settings.get("min_seeders", 3), settings.get("max_size_gb", 25))
     except tpb.NotConfigured as e:
         raise HTTPException(409, str(e))
+
+@app.post("/api/request")
+async def request_media(body: Req):
+    if not body.imdb_id:
+        raise HTTPException(400, "imdb_id required")
+    m = await imdb.meta(body.imdb_id, body.kind)
+    now = int(time.time())
+    with db() as c:
+        c.execute("""INSERT INTO titles(imdb_id,kind,title,year,poster,backdrop,overview,
+                     genres,runtime,rating,released,release_date,added_at)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     ON CONFLICT(imdb_id) DO UPDATE SET title=excluded.title,
+                       released=excluded.released, release_date=excluded.release_date""",
+                  (m["imdb_id"], m["kind"], m["title"], m["year"], m["poster"], m["backdrop"],
+                   m["overview"], json.dumps(m["genres"]), m["runtime"], m["rating"],
+                   1 if m["released"] else 0, m["release_date"], now))
+        dup = c.execute("SELECT id FROM requests WHERE imdb_id=? AND status NOT IN "
+                        "('cancelled','failed')", (m["imdb_id"],)).fetchone()
+        if dup:
+            return {"id": dup["id"], "status": "exists"}
+        status = "hold" if body.hold else ("unreleased" if not m["released"] else "searching")
+        rid = c.execute("INSERT INTO requests(imdb_id,status,created_at,updated_at) VALUES(?,?,?,?)",
+                        (m["imdb_id"], status, now, now)).lastrowid
+    if status != "unreleased":
+        asyncio.create_task(jobs.sweep())
+    return {"id": rid, "status": status}
+
+@app.get("/api/requests")
+async def list_requests():
+    with db() as c:
+        rows = c.execute("""SELECT r.*, t.title, t.year, t.poster, t.kind, t.genres
+                            FROM requests r JOIN titles t ON t.imdb_id=r.imdb_id
+                            ORDER BY r.updated_at DESC LIMIT 300""").fetchall()
+    return [dict(r) for r in rows]
+
+@app.post("/api/requests/{rid}/hold")
+async def hold(rid: int):
+    with db() as c:
+        c.execute("UPDATE requests SET status='hold', updated_at=? WHERE id=?", (int(time.time()), rid))
+    return {"ok": True}
+
+@app.post("/api/requests/{rid}/cancel")
+async def cancel(rid: int):
+    with db() as c:
+        row = c.execute("SELECT hash FROM requests WHERE id=?", (rid,)).fetchone()
+        c.execute("UPDATE requests SET status='cancelled' WHERE id=?", (rid,))
+    if row and row["hash"]:
+        try:
+            await downloader.Qbt().delete(row["hash"])
+        except Exception:
+            pass
+    return {"ok": True}
+
+@app.post("/api/requests/{rid}/retry")
+async def retry(rid: int):
+    with db() as c:
+        c.execute("UPDATE requests SET status='searching', last_try=NULL, error=NULL WHERE id=?", (rid,))
+    asyncio.create_task(jobs.sweep())
+    return {"ok": True}
+
+@app.get("/api/discover")
+async def discover(genre: str | None = None):
+    sl = settings.get("sliders") or {}
+    with db() as c:
+        rows = c.execute("SELECT * FROM titles ORDER BY added_at DESC LIMIT 400").fetchall()
+    buckets = {}
+    for r in rows:
+        if genre and genre not in json.loads(r["genres"] or "[]"):
+            continue
+        buckets.setdefault(r["kind"], []).append(dict(r))
+    out = []
+    for kind, weight in sl.items():
+        out += buckets.get(kind, [])[:max(1, round(weight / 100 * 12))]
+    return out
+
+@app.get("/api/genres")
+async def genres():
+    return settings.get("genres", [])
+
+@app.get("/api/log")
+async def watch_log(limit: int = 100):
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM watch_log ORDER BY at DESC LIMIT ?", (limit,))]
+
+@app.get("/api/activity")
+async def activity():
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM activity ORDER BY at DESC LIMIT 150")]
+
+@app.post("/api/webhooks/plex")
+async def plex_hook(req: Request):
+    form = await req.form()
+    if form.get("payload"):
+        d = json.loads(form["payload"])
+        if d.get("event") == "media.scrobble":
+            md = d.get("Metadata", {})
+            gid = next((g["id"].split("//")[-1] for g in md.get("Guid", []) if "imdb" in g.get("id", "")), None)
+            with db() as c:
+                c.execute("INSERT INTO watch_log(imdb_id,title,kind,source,user,percent,at) "
+                          "VALUES(?,?,?,?,?,?,?)",
+                          (gid, md.get("title"), md.get("type", "movie"), "plex",
+                           (d.get("Account") or {}).get("title"), 100, int(time.time())))
+    return {"ok": True}
+
+@app.get("/api/settings")
+async def get_settings():
+    return {k: settings.get(k) for k in
+            ("sliders", "genres", "min_seeders", "max_size_gb", "auto_grab", "vpn_mode")}
+
+@app.post("/api/settings/sliders")
+async def set_sliders(body: dict):
+    settings.set("sliders", {k: int(v) for k, v in body.items()})
+    return {"ok": True}
+
+@app.get("/api/stats")
+async def stats():
+    with db() as c:
+        q = lambda s: c.execute(s).fetchone()[0]
+        return {"queued": q("SELECT COUNT(*) FROM requests WHERE status IN ('searching','queued','downloading')"),
+                "holds": q("SELECT COUNT(*) FROM requests WHERE status IN ('hold','unreleased')"),
+                "completed": q("SELECT COUNT(*) FROM requests WHERE status='completed'"),
+                "watched": q("SELECT COUNT(*) FROM watch_log")}
+
+app.mount("/", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static"), html=True), name="ui")
