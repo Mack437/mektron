@@ -1,0 +1,9 @@
+.gate{display:flex;justify-content:center;padding:70px 20px}
+.card-gate{display:flex;flex-direction:column;gap:10px;width:100%;max-width:340px;
+background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:24px}
+.card-gate h2{margin:0;font-size:19px}
+.card-gate input{background:var(--ink);border:1px solid var(--line);border-radius:8px;
+padding:11px 13px;color:var(--txt);font-size:14px}
+.card-gate input:focus{outline:0;border-color:var(--blue)}
+.warnbar{margin:18px 26px 0;padding:11px 14px;border-radius:9px;font-size:12.5px;
+background:rgba(224,160,48,.12);border:1px solid rgba(224,160,48,.4);color:var(--warn)}
