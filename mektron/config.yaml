@@ -1,6 +1,75 @@
+name: Mektron
+version: "1.0.0"
+slug: mektron
+description: IMDb-driven movie, show, anime and audiobook requests with TPB search, VPN download, holds, Plex and Audiobookshelf sync
+url: https://github.com/Mack437/mektron
+arch:
+  - aarch64
+  - amd64
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:movie-open-play
+panel_title: Mektron
+map:
+  - media:rw
+  - share:rw
 options:
   tpb_url: ""
   panel_password: ""
+  vpn_mode: vpn
+  tor_socks: "socks5://127.0.0.1:9050"
+  qbt_url: "http://qbittorrent:8080"
+  qbt_user: admin
+  qbt_pass: ""
+  download_path: /share/mektron
+  movie_path: /media/Movies
+  show_path: /media/TV
+  anime_path: /media/Anime
+  audiobook_path: /media/Audiobooks
+  min_seeders: 3
+  max_size_gb: 25
+  auto_grab: true
+  plex_url: ""
+  plex_token: ""
+  plex_movie_section: ""
+  plex_show_section: ""
+  abs_url: ""
+  abs_token: ""
+  abs_library: ""
+  sliders:
+    movies: 70
+    shows: 60
+    anime: 40
+    audiobooks: 30
+  genres: [Action, Comedy, Drama, Horror, Sci-Fi, Thriller, Documentary, Animation, Fantasy, Romance]
 schema:
   tpb_url: str
   panel_password: password
+  vpn_mode: list(vpn|tor|direct)
+  tor_socks: str
+  qbt_url: str
+  qbt_user: str
+  qbt_pass: password
+  download_path: str
+  movie_path: str
+  show_path: str
+  anime_path: str
+  audiobook_path: str
+  min_seeders: int(0,500)
+  max_size_gb: int(1,200)
+  auto_grab: bool
+  plex_url: str
+  plex_token: password
+  plex_movie_section: str
+  plex_show_section: str
+  abs_url: str
+  abs_token: password
+  abs_library: str
+  sliders:
+    movies: int(0,100)
+    shows: int(0,100)
+    anime: int(0,100)
+    audiobooks: int(0,100)
+  genres:
+    - str
