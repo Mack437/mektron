@@ -2,8 +2,12 @@ const BASE = location.pathname.replace(/\/+$/, "");
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
   ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const api = (p, o) => fetch(BASE + p, o).then(r => r.json());
-let tab = "home", genre = null, sliders = {};
+const api = async (p, o) => {
+  const r = await fetch(BASE + p, o);
+  if (r.status === 401) { location.replace(BASE + "/login.html"); throw new Error("locked"); }
+  return r.json();
+};
+let tab = "home", genre = null, sliders = {}, tpbOk = true;
 
 function nav(t) {
   tab = t;
@@ -11,6 +15,12 @@ function nav(t) {
   render();
 }
 document.querySelectorAll("nav a").forEach(a => a.onclick = () => nav(a.dataset.t));
+
+async function lock() {
+  await fetch(BASE + "/api/auth/lock", { method: "POST" });
+  location.replace(BASE + "/login.html");
+}
+if ($("#lockb")) $("#lockb").onclick = lock;
 
 async function stats() {
   const s = await api("/api/stats");
@@ -26,11 +36,12 @@ $("#q").onkeydown = async e => {
 };
 
 function card(m) {
-  return `<div class="card"><img src="${esc(m.poster)}" loading="lazy" alt="">
-    <div class="b"><h3>${esc(m.title)}</h3>
+  const go = `open('${esc(m.imdb_id)}','${esc(m.kind)}')`;
+  return `<div class="card"><img src="${esc(m.poster)}" loading="lazy" alt="" onclick="${go}">
+    <div class="b"><h3 onclick="${go}">${esc(m.title)}</h3>
     <div class="meta">${esc(m.year)} · ${esc(m.kind)}</div>
-    <button class="p" onclick="req('${esc(m.imdb_id)}','${esc(m.kind)}')">Request</button>
-    <button onclick="req('${esc(m.imdb_id)}','${esc(m.kind)}',1)">Hold</button>
+    <button class="p" onclick="event.stopPropagation();req('${esc(m.imdb_id)}','${esc(m.kind)}')">Request</button>
+    <button onclick="event.stopPropagation();req('${esc(m.imdb_id)}','${esc(m.kind)}',1)">Hold</button>
     </div></div>`;
 }
 
@@ -43,14 +54,23 @@ async function req(id, kind, hold) {
 async function open(id, kind) {
   const m = await api(`/api/meta/${id}?kind=${kind}`);
   const rel = await api(`/api/releases/${id}?kind=${kind}&title=${encodeURIComponent(m.title)}&year=${m.year || ""}`);
+  const credits = [
+    m.director ? `<b>Director:</b> ${esc(m.director)}` : "",
+    m.writers ? `<b>Writers:</b> ${esc(m.writers)}` : "",
+    m.cast ? `<b>Cast:</b> ${esc(m.cast)}` : "",
+    m.awards ? `<b>Awards:</b> ${esc(m.awards)}` : ""
+  ].filter(Boolean).join("<br>");
   $("#view").innerHTML = `<div class="detail">
     <img class="poster" src="${esc(m.poster)}" alt="">
     <div><span class="tag">${esc(m.kind)}</span><h1>${esc(m.title)}</h1>
       <div class="pills">${(m.genres || []).map(g => `<span class="pill flat">${esc(g)}</span>`).join("")}</div>
       <div class="meta">${esc(m.year)} · ${m.rating || "—"} · ${m.runtime || "—"} min · ${esc(m.release_date)}</div>
       <p class="ov">${esc(m.overview)}</p>
+      ${credits ? `<p class="note">${credits}</p>` : ""}
       <p><button class="btn p" onclick="req('${esc(id)}','${esc(kind)}')">Request</button>
-         <button class="btn ghost" onclick="req('${esc(id)}','${esc(kind)}',1)">Hold</button></p>
+         <button class="btn ghost" onclick="req('${esc(id)}','${esc(kind)}',1)">Hold</button>
+         ${m.trailer ? `<a class="btn ghost" href="https://www.youtube.com/watch?v=${esc(m.trailer)}" target="_blank" rel="noopener">Trailer</a>` : ""}
+         ${m.imdb_url ? `<a class="btn ghost" href="${esc(m.imdb_url)}" target="_blank" rel="noopener">IMDb</a>` : ""}</p>
       <h2 style="font-size:15px;margin:22px 0 4px">Releases (${rel.length})</h2>
       ${rel.length ? rel.map(r => `<div class="rel"><b>${esc(r.name)}</b>
         <span class="seeds">▲ ${r.seeders}</span>
@@ -61,7 +81,7 @@ async function open(id, kind) {
 }
 
 async function render() {
-  $("#warn").classList.toggle("hidden", tpbOk);
+  if ($("#warn")) $("#warn").classList.toggle("hidden", tpbOk);
   const v = $("#view");
   if (tab === "home") {
     const items = await api("/api/discover");
@@ -140,57 +160,19 @@ async function render() {
   }
 }
 
-let started = false, tpbOk = true;
-
-async function gate() {
-  const s = await api("/api/auth");
-  tpbOk = s.tpb_configured;
-  $("#warn").classList.toggle("hidden", tpbOk);
-  if (!tpbOk) $("#warn").textContent = "Pirate Bay URL not set — add a mirror in the add-on Configuration tab.";
-  if (s.unlocked) { $("#gate").classList.add("hidden"); start(); return; }
-  $("#view").innerHTML = "";
-  $("#gate").classList.remove("hidden");
-  $("#gate").innerHTML = s.configured
-    ? `<form class="card-gate" onsubmit="return unlock(event)"><h2>Locked</h2>
-        <p class="note">Enter the panel password.</p>
-        <input id="pw" type="password" autofocus placeholder="Password">
-        <button class="btn p" type="submit">Unlock</button>
-        <div class="note" id="gerr"></div></form>`
-    : `<form class="card-gate" onsubmit="return setup(event)"><h2>Set a password</h2>
-        <p class="note">Blank until now. Choose one, 4 characters minimum.</p>
-        <input id="pw" type="password" autofocus placeholder="New password">
-        <input id="pw2" type="password" placeholder="Repeat">
-        <button class="btn p" type="submit">Save</button>
-        <div class="note" id="gerr"></div></form>`;
-}
-
-async function post(pw, path) {
-  const r = await fetch(BASE + path, { method: "POST",
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) });
-  if (!r.ok) { $("#gerr").textContent = (await r.json()).detail || "failed"; return false; }
-  return true;
-}
-
-async function setup(e) {
-  e.preventDefault();
-  if ($("#pw").value !== $("#pw2").value) { $("#gerr").textContent = "Passwords differ"; return false; }
-  if (await post($("#pw").value, "/api/auth/setup")) gate();
-  return false;
-}
-
-async function unlock(e) {
-  e.preventDefault();
-  if (await post($("#pw").value, "/api/auth/unlock")) gate();
-  return false;
-}
-
-function start() {
-  if (started) return;
-  started = true;
-  api("/api/settings").then(s => { sliders = s.sliders || {}; render(); });
-  stats();
-  setInterval(stats, 15000);
-  setInterval(() => { if (["downloads","watchlist"].includes(tab)) render(); }, 5000);
-}
-
-gate();
+(async () => {
+  try {
+    const s = await api("/api/auth");
+    tpbOk = s.tpb_configured;
+    if ($("#warn")) {
+      $("#warn").classList.toggle("hidden", tpbOk);
+      if (!tpbOk) $("#warn").textContent = "Source URL not set — add one in the add-on Configuration tab.";
+    }
+    const cfg = await api("/api/settings");
+    sliders = cfg.sliders || {};
+    render();
+    stats();
+    setInterval(stats, 15000);
+    setInterval(() => { if (["downloads","watchlist"].includes(tab)) render(); }, 5000);
+  } catch (e) {}
+})();
