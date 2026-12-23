@@ -1,0 +1,67 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mektron</title>
+<style>
+:root{--ink:#05090E;--panel2:#0E1B2A;--line:#1C2A3A;--txt:#F2F6FA;--dim:#8595A6;--blue:#3E7BFA}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:radial-gradient(120% 90% at 50% 0%,#0A2A3F 0%,#05090E 62%);color:var(--txt);
+font:14px/1.55 system-ui,sans-serif}
+form{display:flex;flex-direction:column;gap:11px;width:100%;max-width:330px;padding:28px 24px;
+background:var(--panel2);border:1px solid var(--line);border-radius:16px}
+.mark{width:40px;height:40px;border-radius:10px;background:var(--blue);display:grid;place-items:center;
+font-weight:800;font-size:19px;color:#fff;margin-bottom:4px}
+h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.01em}
+p{margin:0;font-size:12.5px;color:var(--dim)}
+input{background:var(--ink);border:1px solid var(--line);border-radius:9px;padding:11px 13px;
+color:var(--txt);font-size:14px}
+input:focus{outline:0;border-color:var(--blue)}
+button{border:0;border-radius:9px;padding:11px;background:var(--blue);color:#fff;font-weight:600;
+font-size:13.5px;cursor:pointer}
+button:hover{background:#6BA0FF}
+#e{min-height:16px;font-size:12px;color:#E0A030}
+</style>
+</head><body>
+<form id="f" autocomplete="off">
+  <div class="mark">m</div>
+  <h1 id="h">Unlock</h1>
+  <p id="s">Enter the panel password.</p>
+  <input id="pw" type="password" autofocus placeholder="Password">
+  <input id="pw2" type="password" placeholder="Repeat" hidden>
+  <button type="submit" id="b">Unlock</button>
+  <div id="e"></div>
+</form>
+<script>
+const B = location.pathname.replace(/\/login\.html$/, "");
+const $ = s => document.querySelector(s);
+let setupMode = false;
+
+(async () => {
+  const s = await fetch(B + "/api/auth").then(r => r.json());
+  if (s.unlocked) { location.replace(B + "/"); return; }
+  if (!s.configured) {
+    setupMode = true;
+    $("#h").textContent = "Set a password";
+    $("#s").textContent = "First run. Choose a panel password, 4 characters minimum.";
+    $("#pw2").hidden = false;
+    $("#b").textContent = "Save";
+  }
+})();
+
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  $("#e").textContent = "";
+  if (setupMode && $("#pw").value !== $("#pw2").value) {
+    $("#e").textContent = "Passwords differ"; return;
+  }
+  const r = await fetch(B + (setupMode ? "/api/auth/setup" : "/api/auth/unlock"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: $("#pw").value })
+  });
+  if (r.ok) { location.replace(B + "/"); return; }
+  $("#e").textContent = (await r.json()).detail || "failed";
+  $("#pw").select();
+};
+</script>
+</body></html>
