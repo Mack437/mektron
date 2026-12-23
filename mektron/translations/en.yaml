@@ -1,7 +1,13 @@
 configuration:
   tpb_url:
-    name: Pirate Bay URL
-    description: Mirror base URL, e.g. https://apibay.org. Comma-separate for fallbacks. Leave blank and the add-on runs but cannot search.
+    name: Source URL
+    description: Mirror base URL, comma-separate for fallbacks. Leave blank and the add-on runs but cannot search.
+  qbt_url:
+    name: qBittorrent URL
+    description: Full URL including port, e.g. http://local-qbittorrent:8080. Must match the host you would use in a browser or the CSRF guard rejects API calls.
   panel_password:
     name: Panel password
     description: Leave blank on install; the panel prompts you to set one on first launch.
+  webhook_key:
+    name: Webhook key
+    description: Shared secret appended to the Plex webhook URL as ?key=… since Plex cannot send cookies. Leave blank to accept unauthenticated scrobbles.
