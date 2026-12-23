@@ -1,5 +1,5 @@
 name: Mektron
-version: "1.0.1"
+version: "1.0.2"
 slug: mektron
 description: IMDb-driven movie, show, anime and audiobook requests with TPB search, VPN download, holds, Plex and Audiobookshelf sync
 url: https://github.com/Mack437/mektron
@@ -17,9 +17,10 @@ map:
 options:
   tpb_url: ""
   panel_password: ""
+  webhook_key: ""
   vpn_mode: vpn
   tor_socks: "socks5://127.0.0.1:9050"
-  qbt_url: "http://qbittorrent:8080"
+  qbt_url: "http://homeassistant.local:8080"
   qbt_user: admin
   qbt_pass: ""
   download_path: /share/mektron
@@ -46,6 +47,7 @@ options:
 schema:
   tpb_url: str
   panel_password: password
+  webhook_key: password
   vpn_mode: list(vpn|tor|direct)
   tor_socks: str
   qbt_url: str
