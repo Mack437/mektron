@@ -1,6 +1,7 @@
-import asyncio, json, os, time
+import asyncio, json, os, time, urllib.parse
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pydantic import BaseModel
@@ -8,7 +9,25 @@ from pydantic import BaseModel
 import db, settings, auth, imdb, tpb, downloader, jobs, media_servers
 
 sched = AsyncIOScheduler()
-OPEN = {"/api/health", "/api/auth", "/api/auth/setup", "/api/auth/unlock", "/api/webhooks/plex"}
+OPEN_API = {"/api/auth", "/api/auth/setup", "/api/auth/unlock", "/api/ping"}
+OPEN_FILES = {"/login.html", "/favicon.ico"}
+FAILS: dict[str, list[float]] = {}
+
+def throttled(ip: str) -> bool:
+    now = time.time()
+    recent = [t for t in FAILS.get(ip, []) if now - t < 300]
+    FAILS[ip] = recent
+    return len(recent) >= 5
+
+def note_fail(ip: str):
+    FAILS.setdefault(ip, []).append(time.time())
+
+def mask_err(text: str | None, url: str | None, reveal: bool = False) -> str | None:
+    if not text or reveal or not url:
+        return text
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.netloc
+    return text.replace(url, "[hidden]").replace(host, "[hidden]") if host else text.replace(url, "[hidden]")
 
 @asynccontextmanager
 async def lifespan(app):
@@ -29,21 +48,29 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 
 @app.middleware("http")
-async def ingress(request: Request, call_next):
+async def guard(request: Request, call_next):
     prefix = request.headers.get("x-ingress-path", "").rstrip("/")
     if prefix and request.scope["path"].startswith(prefix):
         request.scope["root_path"] = prefix
         request.scope["path"] = request.scope["path"][len(prefix):] or "/"
-    return await call_next(request)
-
-@app.middleware("http")
-async def gate(request: Request, call_next):
     path = request.scope["path"]
-    if path.startswith("/api/") and path not in OPEN:
-        if not auth.valid(request.cookies.get(auth.COOKIE)):
-            from fastapi.responses import JSONResponse
+    if path == "/api/webhooks/plex":
+        want = settings.get("webhook_key") or ""
+        if want and request.query_params.get("key") != want:
+            return JSONResponse({"detail": "invalid webhook key"}, status_code=403)
+        return await call_next(request)
+    if path in OPEN_API or path in OPEN_FILES:
+        return await call_next(request)
+    authed = auth.valid(request.cookies.get(auth.COOKIE))
+    if path.startswith("/api/"):
+        if not authed:
             return JSONResponse({"detail": "locked", "configured": auth.configured()}, status_code=401)
-    return await call_next(request)
+    elif path in ("/", "/index.html") and not authed:
+        return RedirectResponse(url=(prefix + "/login.html") if prefix else "login.html", status_code=302)
+    resp = await call_next(request)
+    if authed:
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 class Req(BaseModel):
     imdb_id: str | None = None
@@ -52,6 +79,10 @@ class Req(BaseModel):
 
 class Pw(BaseModel):
     password: str
+
+@app.get("/api/ping")
+async def ping():
+    return {"ok": True}
 
 @app.get("/api/auth")
 async def auth_state(request: Request):
@@ -72,9 +103,14 @@ async def auth_setup(body: Pw):
     return r
 
 @app.post("/api/auth/unlock")
-async def auth_unlock(body: Pw):
+async def auth_unlock(body: Pw, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    if throttled(ip):
+        raise HTTPException(429, "too many attempts — try again in 5 minutes")
     if not auth.verify(body.password):
+        note_fail(ip)
         raise HTTPException(401, "wrong password")
+    FAILS.pop(ip, None)
     r = Response(json.dumps({"ok": True}), media_type="application/json")
     r.set_cookie(auth.COOKIE, auth.issue(), max_age=auth.MAX_AGE,
                  httponly=True, samesite="lax", path="/")
@@ -126,13 +162,18 @@ async def request_media(body: Req):
     now = int(time.time())
     with db.db() as c:
         c.execute("""INSERT INTO titles(imdb_id,kind,title,year,poster,backdrop,overview,
-                     genres,runtime,rating,released,release_date,added_at)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     genres,runtime,rating,released,release_date,added_at,
+                     director,writers,cast,awards,trailer)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                      ON CONFLICT(imdb_id) DO UPDATE SET title=excluded.title,
-                       released=excluded.released, release_date=excluded.release_date""",
+                       released=excluded.released, release_date=excluded.release_date,
+                       director=excluded.director, writers=excluded.writers,
+                       cast=excluded.cast, awards=excluded.awards, trailer=excluded.trailer""",
                   (m["imdb_id"], m["kind"], m["title"], m["year"], m["poster"], m["backdrop"],
                    m["overview"], json.dumps(m["genres"]), m["runtime"], m["rating"],
-                   1 if m["released"] else 0, m["release_date"], now))
+                   1 if m["released"] else 0, m["release_date"], now,
+                   m.get("director"), m.get("writers"), m.get("cast"),
+                   m.get("awards"), m.get("trailer")))
         dup = c.execute("SELECT id FROM requests WHERE imdb_id=? AND status NOT IN "
                         "('cancelled','failed')", (m["imdb_id"],)).fetchone()
         if dup:
@@ -222,9 +263,13 @@ async def plex_hook(req: Request):
     return {"ok": True}
 
 @app.get("/api/settings")
-async def get_settings():
-    return {k: settings.get(k) for k in
-            ("sliders", "genres", "min_seeders", "max_size_gb", "auto_grab", "vpn_mode")}
+async def get_settings(reveal: int = 0):
+    out = {k: settings.get(k) for k in
+           ("sliders", "genres", "min_seeders", "max_size_gb", "auto_grab", "vpn_mode")}
+    out["urls_set"] = bool(settings.get("qbt_url"))
+    if reveal:
+        out["qbt_url"] = settings.get("qbt_url") or ""
+    return out
 
 @app.post("/api/settings/sliders")
 async def set_sliders(body: dict):
