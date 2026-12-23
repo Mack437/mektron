@@ -94,4 +94,6 @@ padding:11px 13px;color:var(--txt);font-size:14px}
 .warnbar{margin:18px 26px 0;padding:11px 14px;border-radius:9px;font-size:12.5px;
 background:rgba(224,160,48,.12);border:1px solid rgba(224,160,48,.4);color:var(--warn)}
 .hidden{display:none!important}
+.foot a{color:var(--blue2);cursor:pointer;display:inline-block;margin-bottom:6px}
+.card img,.card h3{cursor:pointer}
 @media(max-width:760px){.shell{grid-template-columns:1fr}aside{display:none}.detail{grid-template-columns:1fr}}
