@@ -41,11 +41,11 @@ def init():
     os.makedirs(os.path.dirname(DB) or ".", exist_ok=True)
     with db() as c:
         c.executescript(SCHEMA)
-       for table, cols in MIGRATE.items():
+        for table, cols in MIGRATE.items():
             have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
             for name, typ in cols:
                 if name not in have:
-                  c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
 
 def log(level, msg):
     with db() as c:
